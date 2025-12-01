@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Analysis Results - Threat Modeling Agent</title>
+    <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+    <!-- Navigation -->
+    <nav class="navbar">
+        <div class="navbar-content">
+            <a href="/" class="logo">🔒 Threat Modeling Agent</a>
+            <ul class="nav-links">
+                <li><a href="/">Home</a></li>
+                <li><a href="/sessions">Sessions</a></li>
+                <li><a href="/dashboard">Dashboard</a></li>
+                <li><a href="/api/docs" target="_blank">API Docs</a></li>
+            </ul>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <div class="main-container">
+        <!-- Page Header -->
+        <div class="page-header">
+            <h1 class="page-title">📊 Analysis Results</h1>
+            <p class="page-subtitle" id="sessionInfo">Loading session details...</p>
+        </div>
+
+        <!-- Summary Stats -->
+        <div class="grid grid-4" id="statsGrid">
+            <!-- Stats will be loaded dynamically -->
+        </div>
+
+        <!-- Document Information -->
+        <div class="card" id="documentInfo" style="display:none;">
+            <div class="card-header">
+                <h2 class="card-title">📄 Document Information</h2>
+            </div>
+            <div class="card-body" id="documentContent">
+                <!-- Document details will be loaded here -->
+            </div>
+        </div>
+
+        <!-- Identified Components -->
+        <div class="card" id="componentsCard" style="display:none;">
+            <div class="card-header">
+                <h2 class="card-title">🏗️ System Components</h2>
+                <span id="componentCount" class="severity-badge severity-info">0 components</span>
+            </div>
+            <div class="card-body">
+                <ul class="component-list" id="componentsList">
+                    <!-- Components will be loaded here -->
+                </ul>
+            </div>
+        </div>
+
+        <!-- Identified Threats -->
+        <div class="card" id="threatsCard" style="display:none;">
+            <div class="card-header">
+                <h2 class="card-title">⚠️ Identified Threats</h2>
+                <span id="threatCount" class="severity-badge severity-high">0 threats</span>
+            </div>
+            <div class="card-body">
+                <ul class="threat-list" id="threatsList">
+                    <!-- Threats will be loaded here -->
+                </ul>
+            </div>
+        </div>
+
+        <!-- Risk Assessment -->
+        <div class="card" id="riskCard" style="display:none;">
+            <div class="card-header">
+                <h2 class="card-title">📈 Risk Assessment</h2>
+            </div>
+            <div class="card-body">
+                <div class="grid grid-2">
+                    <div style="text-align: center;">
+                        <div class="score-circle" id="riskScoreCircle">
+                            <span id="riskScoreValue">-</span>
+                        </div>
+                        <p style="margin-top: 1rem; font-weight: 600;">Overall Risk Score</p>
+                    </div>
+                    <div id="riskDetails">
+                        <!-- Risk details will be loaded here -->
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Compliance Status -->
+        <div class="card" id="complianceCard" style="display:none;">
+            <div class="card-header">
+                <h2 class="card-title">✅ Compliance Assessment</h2>
+            </div>
+            <div class="card-body" id="complianceContent">
+                <!-- Compliance details will be loaded here -->
+            </div>
+        </div>
+
+        <!-- Recommendations -->
+        <div class="card" id="recommendationsCard" style="display:none;">
+            <div class="card-header">
+                <h2 class="card-title">💡 Security Recommendations</h2>
+            </div>
+            <div class="card-body">
+                <ul class="recommendation-list" id="recommendationsList">
+                    <!-- Recommendations will be loaded here -->
+                </ul>
+            </div>
+        </div>
+
+        <!-- Actions -->
+        <div class="card">
+            <div class="card-body" style="text-align: center;">
+                <button class="btn btn-primary" onclick="generateFullReport()">
+                    📄 Generate Full Report
+                </button>
+                <button class="btn btn-secondary" onclick="assessCompliance()">
+                    ✅ Run Compliance Check
+                </button>
+                <button class="btn btn-secondary" onclick="assessRisks()">
+                    📊 Detailed Risk Analysis
+                </button>
+                <a href="/sessions" class="btn btn-secondary">
+                    📋 View All Sessions
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/js/app.js"></script>
+    <script>
+        // Get session ID from URL
+        const urlParams = new URLSearchParams(window.location.search);
+        const sessionId = urlParams.get('session') || urlParams.get('id');
+
+        if (!sessionId) {
+            document.querySelector('.main-container').innerHTML = `
+                <div class="card">
+                    <div class="card-body">
+                        <div class="empty-state">
+                            <div class="empty-state-icon">🔍</div>
+                            <h3>No Session Selected</h3>
+                            <p>Please select a session from the sessions page.</p>
+                            <a href="/sessions" class="btn btn-primary">View Sessions</a>
+                        </div>
+                    </div>
+                </div>
+            `;
+        } else {
+            loadSessionData(sessionId);
+        }
+
+        async function loadSessionData(sessionId) {
+            try {
+                app.showLoading('statsGrid');
+                
+                const data = await app.getSessionDetails(sessionId);
+                
+                // Update session info
+                document.getElementById('sessionInfo').textContent = 
+                    `Session: ${sessionId} • Created: ${app.formatDate(data.created_at || new Date())}`;
+
+                // Render stats
+                renderStats(data);
+                
+                // Render document info
+                if (data.pdf_analysis || data.document_info) {
+                    renderDocumentInfo(data.pdf_analysis || data.document_info);
+                }
+                
+                // Render components
+                if (data.system_components || data.extracted_information?.system_components) {
+                    renderComponents(data.system_components || data.extracted_information?.system_components || []);
+                }
+                
+                // Render threats
+                if (data.identified_threats || data.preliminary_analysis?.identified_threats) {
+                    renderThreats(data.identified_threats || data.preliminary_analysis?.identified_threats || []);
+                }
+                
+                // Render risk assessment
+                if (data.risk_assessment) {
+                    renderRiskAssessment(data.risk_assessment);
+                }
+                
+                // Render compliance
+                if (data.compliance) {
+                    renderCompliance(data.compliance);
+                }
+                
+                // Render recommendations
+                if (data.recommendations || data.preliminary_analysis?.recommendations) {
+                    renderRecommendations(data.recommendations || data.preliminary_analysis?.recommendations || []);
+                }
+                
+            } catch (error) {
+                console.error('Error loading session:', error);
+                app.showError('statsGrid', error.message);
+            }
+        }
+
+        function renderStats(data) {
+            const components = data.system_components || data.extracted_information?.system_components || [];
+            const threats = data.identified_threats || data.preliminary_analysis?.identified_threats || [];
+            const confidence = data.pdf_analysis?.confidence_score || data.confidence_score || 0;
+            
+            const criticalThreats = threats.filter(t => 
+                t.severity?.toLowerCase() === 'critical' || t.severity?.toLowerCase() === 'high'
+            ).length;
+
+            const statsHTML = `
+                <div class="stat-card">
+                    <div class="stat-icon">🏗️</div>
+                    <div class="stat-value">${components.length}</div>
+                    <div class="stat-label">Components</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon">⚠️</div>
+                    <div class="stat-value">${threats.length}</div>
+                    <div class="stat-label">Threats</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon">🔴</div>
+                    <div class="stat-value">${criticalThreats}</div>
+                    <div class="stat-label">Critical/High</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon">📊</div>
+                    <div class="stat-value">${(confidence * 100).toFixed(0)}%</div>
+                    <div class="stat-label">Confidence</div>
+                </div>
+            `;
+            
+            document.getElementById('statsGrid').innerHTML = statsHTML;
+        }
+
+        function renderDocumentInfo(docInfo) {
+            if (!docInfo) return;
+            
+            const card = document.getElementById('documentInfo');
+            const content = document.getElementById('documentContent');
+            
+            content.innerHTML = `
+                <p><strong>Filename:</strong> ${escapeHtml(docInfo.filename || 'Unknown')}</p>
+                <p><strong>Summary:</strong> ${escapeHtml(docInfo.document_summary || docInfo.summary || 'No summary available')}</p>
+                <p><strong>Confidence Score:</strong> <span class="severity-badge ${app.getSeverityClass(docInfo.confidence_score > 0.7 ? 'high' : 'medium')}">${(docInfo.confidence_score * 100 || 0).toFixed(1)}%</span></p>
+            `;
+            
+            card.style.display = 'block';
+        }
+
+        function renderComponents(components) {
+            if (!components || components.length === 0) return;
+            
+            const card = document.getElementById('componentsCard');
+            const list = document.getElementById('componentsList');
+            const count = document.getElementById('componentCount');
+            
+            count.textContent = `${components.length} component${components.length !== 1 ? 's' : ''}`;
+            
+            list.innerHTML = components.map(comp => `
+                <li class="component-item">
+                    <h4>${escapeHtml(comp.name || comp.component_name || 'Unnamed Component')}</h4>
+                    <p><strong>Type:</strong> ${escapeHtml(comp.type || comp.component_type || 'Unknown')}</p>
+                    ${comp.description ? `<p>${escapeHtml(comp.description)}</p>` : ''}
+                    ${comp.technologies ? `<p><strong>Technologies:</strong> ${escapeHtml(comp.technologies.join(', '))}</p>` : ''}
+                </li>
+            `).join('');
+            
+            card.style.display = 'block';
+        }
+
+        function renderThreats(threats) {
+            if (!threats || threats.length === 0) return;
+            
+            const card = document.getElementById('threatsCard');
+            const list = document.getElementById('threatsList');
+            const count = document.getElementById('threatCount');
+            
+            count.textContent = `${threats.length} threat${threats.length !== 1 ? 's' : ''}`;
+            count.className = `severity-badge ${app.getSeverityClass(threats[0]?.severity || 'medium')}`;
+            
+            list.innerHTML = threats.map(threat => `
+                <li class="threat-item">
+                    <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 0.5rem;">
+                        <h4>${escapeHtml(threat.title || threat.threat_name || 'Unnamed Threat')}</h4>
+                        <span class="severity-badge ${app.getSeverityClass(threat.severity)}">${escapeHtml(threat.severity || 'Unknown')}</span>
+                    </div>
+                    <p>${escapeHtml(threat.description || 'No description available')}</p>
+                    ${threat.category ? `<p><strong>Category:</strong> ${escapeHtml(threat.category)}</p>` : ''}
+                    ${threat.affected_components ? `<p><strong>Affected:</strong> ${escapeHtml(threat.affected_components.join(', '))}</p>` : ''}
+                </li>
+            `).join('');
+            
+            card.style.display = 'block';
+        }
+
+        function renderRiskAssessment(riskData) {
+            if (!riskData) return;
+            
+            const card = document.getElementById('riskCard');
+            const scoreCircle = document.getElementById('riskScoreCircle');
+            const scoreValue = document.getElementById('riskScoreValue');
+            const riskDetails = document.getElementById('riskDetails');
+            
+            const score = riskData.overall_risk_score || riskData.risk_score || 0;
+            
+            scoreCircle.className = `score-circle ${app.getRiskScoreClass(score)}`;
+            scoreValue.textContent = score.toFixed(1);
+            
+            riskDetails.innerHTML = `
+                <h3>Risk Metrics</h3>
+                <p><strong>Overall Risk:</strong> ${escapeHtml(riskData.risk_level || 'Unknown')}</p>
+                <p><strong>Business Impact:</strong> ${escapeHtml(riskData.business_impact || 'Not assessed')}</p>
+                ${riskData.critical_risks ? `<p><strong>Critical Risks:</strong> ${riskData.critical_risks}</p>` : ''}
+            `;
+            
+            card.style.display = 'block';
+        }
+
+        function renderCompliance(complianceData) {
+            if (!complianceData) return;
+            
+            const card = document.getElementById('complianceCard');
+            const content = document.getElementById('complianceContent');
+            
+            // Handle different compliance data structures
+            const frameworks = complianceData.frameworks || complianceData.assessments || [];
+            
+            content.innerHTML = `
+                <div class="grid grid-2">
+                    ${frameworks.map(fw => `
+                        <div class="stat-card">
+                            <h3>${escapeHtml(fw.name || fw.framework || 'Unknown Framework')}</h3>
+                            <div class="stat-value">${((fw.score || fw.compliance_score || 0) * 100).toFixed(0)}%</div>
+                            <span class="status-badge ${app.getComplianceClass(fw.status || 'partial')}">${escapeHtml(fw.status || 'Partial')}</span>
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+            
+            card.style.display = 'block';
+        }
+
+        function renderRecommendations(recommendations) {
+            if (!recommendations) return;
+            
+            const card = document.getElementById('recommendationsCard');
+            const list = document.getElementById('recommendationsList');
+            
+            let items = [];
+            
+            // Handle different recommendation structures
+            if (Array.isArray(recommendations)) {
+                // If it's already an array
+                items = recommendations;
+            } else if (typeof recommendations === 'object') {
+                // If it's an object with next_steps and priority_areas
+                if (recommendations.next_steps && Array.isArray(recommendations.next_steps)) {
+                    items = items.concat(recommendations.next_steps.map(step => ({
+                        title: 'Next Step',
+                        description: step,
+                        priority: 'medium'
+                    })));
+                }
+                if (recommendations.priority_areas && Array.isArray(recommendations.priority_areas)) {
+                    items = items.concat(recommendations.priority_areas.map(area => ({
+                        title: 'Priority Area',
+                        description: area,
+                        priority: 'high'
+                    })));
+                }
+            }
+            
+            if (items.length === 0) return;
+            
+            list.innerHTML = items.map(rec => `
+                <li class="recommendation-item">
+                    <h4>${escapeHtml(rec.title || rec.recommendation || 'Security Recommendation')}</h4>
+                    <p>${escapeHtml(rec.description || rec.details || rec)}</p>
+                    ${rec.priority ? `<span class="severity-badge ${app.getSeverityClass(rec.priority)}">${escapeHtml(rec.priority)} Priority</span>` : ''}
+                </li>
+            `).join('');
+            
+            card.style.display = 'block';
+        }
+
+        async function generateFullReport() {
+            try {
+                const btn = event.target;
+                btn.disabled = true;
+                btn.textContent = '⏳ Generating Report...';
+                
+                const report = await app.generateReport(sessionId);
+                
+                // Create a download link for the report
+                const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `threat-model-report-${sessionId.substring(0, 8)}.json`;
+                a.click();
+                URL.revokeObjectURL(url);
+                
+                btn.disabled = false;
+                btn.textContent = '📄 Generate Full Report';
+                alert('✅ Report generated and downloaded successfully!');
+            } catch (error) {
+                console.error('Report generation error:', error);
+                alert('❌ Failed to generate report: ' + error.message);
+                const btn = event.target;
+                btn.disabled = false;
+                btn.textContent = '📄 Generate Full Report';
+            }
+        }
+
+        async function assessCompliance() {
+            try {
+                const btn = event.target;
+                btn.disabled = true;
+                btn.textContent = '⏳ Running Compliance Check...';
+                
+                const compliance = await app.assessCompliance(sessionId);
+                
+                // Reload the page to show updated compliance data
+                alert('✅ Compliance assessment completed! Reloading results...');
+                window.location.reload();
+            } catch (error) {
+                console.error('Compliance assessment error:', error);
+                alert('❌ Failed to run compliance check: ' + error.message);
+                const btn = event.target;
+                btn.disabled = false;
+                btn.textContent = '✅ Run Compliance Check';
+            }
+        }
+
+        async function assessRisks() {
+            try {
+                const btn = event.target;
+                btn.disabled = true;
+                btn.textContent = '⏳ Analyzing Risks...';
+                
+                const risks = await app.assessRisks(sessionId);
+                
+                // Reload the page to show updated risk data
+                alert('✅ Risk assessment completed! Reloading results...');
+                window.location.reload();
+            } catch (error) {
+                console.error('Risk assessment error:', error);
+                alert('❌ Failed to run risk analysis: ' + error.message);
+                const btn = event.target;
+                btn.disabled = false;
+                btn.textContent = '📊 Detailed Risk Analysis';
+            }
+        }
+    </script>
+</body>
+</html>

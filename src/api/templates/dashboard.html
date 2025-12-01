@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard - Threat Modeling Agent</title>
+    <link rel="stylesheet" href="/static/css/styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+    <!-- Navigation -->
+    <nav class="navbar">
+        <div class="navbar-content">
+            <a href="/" class="logo">🔒 Threat Modeling Agent</a>
+            <ul class="nav-links">
+                <li><a href="/">Home</a></li>
+                <li><a href="/sessions">Sessions</a></li>
+                <li><a href="/dashboard" class="active">Dashboard</a></li>
+                <li><a href="/api/docs" target="_blank">API Docs</a></li>
+            </ul>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <div class="main-container">
+        <!-- Page Header -->
+        <div class="page-header">
+            <h1 class="page-title">📊 Security Dashboard</h1>
+            <p class="page-subtitle">Real-time threat modeling analytics and insights</p>
+        </div>
+
+        <!-- Overview Stats -->
+        <div class="grid grid-4" id="overviewStats">
+            <div class="stat-card">
+                <div class="stat-icon">📄</div>
+                <div class="stat-value" id="totalSessions">0</div>
+                <div class="stat-label">Total Sessions</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon">⚠️</div>
+                <div class="stat-value" id="totalThreats">0</div>
+                <div class="stat-label">Threats Identified</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon">🔴</div>
+                <div class="stat-value" id="criticalThreats">0</div>
+                <div class="stat-label">Critical/High</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon">📊</div>
+                <div class="stat-value" id="avgRiskScore">-</div>
+                <div class="stat-label">Avg Risk Score</div>
+            </div>
+        </div>
+
+        <!-- Charts Row 1 -->
+        <div class="grid grid-2">
+            <!-- Threat Distribution -->
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="card-title">⚠️ Threat Severity Distribution</h2>
+                </div>
+                <div class="card-body">
+                    <canvas id="threatSeverityChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Risk Levels -->
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="card-title">📈 Risk Score Distribution</h2>
+                </div>
+                <div class="card-body">
+                    <canvas id="riskScoreChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- Charts Row 2 -->
+        <div class="grid grid-2">
+            <!-- Compliance Status -->
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="card-title">✅ Compliance Overview</h2>
+                </div>
+                <div class="card-body">
+                    <canvas id="complianceChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Trend Analysis -->
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="card-title">📉 Threat Trend (Last 7 Days)</h2>
+                </div>
+                <div class="card-body">
+                    <canvas id="trendChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- Recent Sessions -->
+        <div class="card">
+            <div class="card-header">
+                <h2 class="card-title">📋 Recent Analysis Sessions</h2>
+            </div>
+            <div class="card-body">
+                <div class="table-container">
+                    <table id="recentSessionsTable">
+                        <thead>
+                            <tr>
+                                <th>Session ID</th>
+                                <th>Created</th>
+                                <th>Components</th>
+                                <th>Threats</th>
+                                <th>Risk Score</th>
+                                <th>Status</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="recentSessionsBody">
+                            <tr>
+                                <td colspan="7" style="text-align: center;">Loading sessions...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- Top Threats -->
+        <div class="card">
+            <div class="card-header">
+                <h2 class="card-title">🔥 Top Critical Threats</h2>
+            </div>
+            <div class="card-body">
+                <ul class="threat-list" id="topThreatsList">
+                    <!-- Will be populated dynamically -->
+                </ul>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/js/app.js"></script>
+    <script>
+        let charts = {};
+
+        async function loadDashboard() {
+            try {
+                // Load all sessions first
+                const sessions = await app.getSessions();
+                
+                // Calculate overall stats
+                calculateOverallStats(sessions);
+                
+                // Render recent sessions table
+                renderRecentSessions(sessions.slice(0, 10));
+                
+                // Try to get dashboard data from API
+                try {
+                    const dashboardData = await app.getDashboard();
+                    renderCharts(dashboardData);
+                    renderTopThreats(dashboardData);
+                } catch (error) {
+                    console.warn('Dashboard API not available, using session data:', error);
+                    // Fall back to calculating from sessions
+                    const aggregatedData = aggregateSessionData(sessions);
+                    renderCharts(aggregatedData);
+                    renderTopThreats(aggregatedData);
+                }
+                
+            } catch (error) {
+                console.error('Error loading dashboard:', error);
+                app.showError('overviewStats', 'Failed to load dashboard data: ' + error.message);
+            }
+        }
+
+        function calculateOverallStats(sessions) {
+            let totalThreats = 0;
+            let criticalCount = 0;
+            let riskScores = [];
+            
+            sessions.forEach(session => {
+                const threats = session.identified_threats || session.preliminary_analysis?.identified_threats || [];
+                totalThreats += threats.length;
+                
+                criticalCount += threats.filter(t => 
+                    t.severity?.toLowerCase() === 'critical' || t.severity?.toLowerCase() === 'high'
+                ).length;
+                
+                const riskScore = session.risk_assessment?.overall_risk_score || 
+                                 session.risk_assessment?.risk_score;
+                if (riskScore) riskScores.push(riskScore);
+            });
+            
+            const avgRisk = riskScores.length > 0 
+                ? (riskScores.reduce((a, b) => a + b, 0) / riskScores.length).toFixed(1)
+                : '-';
+            
+            document.getElementById('totalSessions').textContent = sessions.length;
+            document.getElementById('totalThreats').textContent = totalThreats;
+            document.getElementById('criticalThreats').textContent = criticalCount;
+            document.getElementById('avgRiskScore').textContent = avgRisk;
+        }
+
+        function aggregateSessionData(sessions) {
+            const data = {
+                threat_distribution: { critical: 0, high: 0, medium: 0, low: 0, info: 0 },
+                risk_distribution: { critical: 0, high: 0, medium: 0, low: 0 },
+                compliance_status: {},
+                top_threats: [],
+                trend_data: []
+            };
+            
+            sessions.forEach(session => {
+                const threats = session.identified_threats || session.preliminary_analysis?.identified_threats || [];
+                
+                // Count by severity
+                threats.forEach(threat => {
+                    const severity = (threat.severity || 'medium').toLowerCase();
+                    if (data.threat_distribution[severity] !== undefined) {
+                        data.threat_distribution[severity]++;
+                    }
+                    
+                    // Collect for top threats
+                    if (severity === 'critical' || severity === 'high') {
+                        data.top_threats.push(threat);
+                    }
+                });
+                
+                // Risk distribution
+                const riskScore = session.risk_assessment?.overall_risk_score || 
+                                 session.risk_assessment?.risk_score || 0;
+                if (riskScore >= 8) data.risk_distribution.critical++;
+                else if (riskScore >= 6) data.risk_distribution.high++;
+                else if (riskScore >= 4) data.risk_distribution.medium++;
+                else data.risk_distribution.low++;
+            });
+            
+            // Sort top threats by severity
+            data.top_threats.sort((a, b) => {
+                const severityOrder = { critical: 4, high: 3, medium: 2, low: 1, info: 0 };
+                return severityOrder[b.severity?.toLowerCase() || 'medium'] - 
+                       severityOrder[a.severity?.toLowerCase() || 'medium'];
+            });
+            data.top_threats = data.top_threats.slice(0, 10);
+            
+            return data;
+        }
+
+        function renderCharts(data) {
+            // Threat Severity Distribution (Doughnut)
+            const threatCtx = document.getElementById('threatSeverityChart').getContext('2d');
+            if (charts.threatSeverity) charts.threatSeverity.destroy();
+            
+            charts.threatSeverity = new Chart(threatCtx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Critical', 'High', 'Medium', 'Low', 'Info'],
+                    datasets: [{
+                        data: [
+                            data.threat_distribution?.critical || 0,
+                            data.threat_distribution?.high || 0,
+                            data.threat_distribution?.medium || 0,
+                            data.threat_distribution?.low || 0,
+                            data.threat_distribution?.info || 0
+                        ],
+                        backgroundColor: ['#e74c3c', '#e67e22', '#f39c12', '#3498db', '#95a5a6']
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: true,
+                    plugins: {
+                        legend: { position: 'bottom' }
+                    }
+                }
+            });
+
+            // Risk Score Distribution (Bar)
+            const riskCtx = document.getElementById('riskScoreChart').getContext('2d');
+            if (charts.riskScore) charts.riskScore.destroy();
+            
+            charts.riskScore = new Chart(riskCtx, {
+                type: 'bar',
+                data: {
+                    labels: ['Critical (8-10)', 'High (6-8)', 'Medium (4-6)', 'Low (0-4)'],
+                    datasets: [{
+                        label: 'Number of Systems',
+                        data: [
+                            data.risk_distribution?.critical || 0,
+                            data.risk_distribution?.high || 0,
+                            data.risk_distribution?.medium || 0,
+                            data.risk_distribution?.low || 0
+                        ],
+                        backgroundColor: ['#e74c3c', '#e67e22', '#f39c12', '#2ecc71']
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: true,
+                    scales: {
+                        y: { beginAtZero: true }
+                    },
+                    plugins: {
+                        legend: { display: false }
+                    }
+                }
+            });
+
+            // Compliance Chart (Horizontal Bar)
+            const complianceCtx = document.getElementById('complianceChart').getContext('2d');
+            if (charts.compliance) charts.compliance.destroy();
+            
+            const complianceData = data.compliance_status || {
+                'NIST': 75, 'OWASP': 82, 'ISO 27001': 68, 'SOC 2': 70
+            };
+            
+            charts.compliance = new Chart(complianceCtx, {
+                type: 'bar',
+                data: {
+                    labels: Object.keys(complianceData),
+                    datasets: [{
+                        label: 'Compliance Score (%)',
+                        data: Object.values(complianceData),
+                        backgroundColor: '#3498db'
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: true,
+                    scales: {
+                        x: { 
+                            beginAtZero: true,
+                            max: 100
+                        }
+                    },
+                    plugins: {
+                        legend: { display: false }
+                    }
+                }
+            });
+
+            // Trend Chart (Line)
+            const trendCtx = document.getElementById('trendChart').getContext('2d');
+            if (charts.trend) charts.trend.destroy();
+            
+            const trendData = data.trend_data || generateMockTrendData();
+            
+            charts.trend = new Chart(trendCtx, {
+                type: 'line',
+                data: {
+                    labels: trendData.labels,
+                    datasets: [{
+                        label: 'Threats Identified',
+                        data: trendData.values,
+                        borderColor: '#e74c3c',
+                        backgroundColor: 'rgba(231, 76, 60, 0.1)',
+                        tension: 0.4,
+                        fill: true
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: true,
+                    scales: {
+                        y: { beginAtZero: true }
+                    }
+                }
+            });
+        }
+
+        function generateMockTrendData() {
+            const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+            const values = days.map(() => Math.floor(Math.random() * 20) + 5);
+            return { labels: days, values };
+        }
+
+        function renderRecentSessions(sessions) {
+            const tbody = document.getElementById('recentSessionsBody');
+            
+            if (!sessions || sessions.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="7" style="text-align: center;">No sessions found</td></tr>';
+                return;
+            }
+            
+            tbody.innerHTML = sessions.map(session => {
+                const components = session.system_components || session.extracted_information?.system_components || [];
+                const threats = session.identified_threats || session.preliminary_analysis?.identified_threats || [];
+                const riskScore = session.risk_assessment?.overall_risk_score || 
+                                 session.risk_assessment?.risk_score || '-';
+                
+                const criticalCount = threats.filter(t => 
+                    t.severity?.toLowerCase() === 'critical' || t.severity?.toLowerCase() === 'high'
+                ).length;
+                
+                return `
+                    <tr>
+                        <td><code>${escapeHtml(session.session_id || 'N/A')}</code></td>
+                        <td>${app.formatDate(session.created_at || new Date())}</td>
+                        <td>${components.length}</td>
+                        <td>
+                            ${threats.length}
+                            ${criticalCount > 0 ? `<span class="severity-badge severity-critical">${criticalCount} critical</span>` : ''}
+                        </td>
+                        <td>
+                            <span class="score-badge ${app.getRiskScoreClass(riskScore)}">${typeof riskScore === 'number' ? riskScore.toFixed(1) : riskScore}</span>
+                        </td>
+                        <td><span class="status-badge status-compliant">Complete</span></td>
+                        <td>
+                            <a href="/results?session=${session.session_id}" class="btn btn-sm btn-primary">View</a>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function renderTopThreats(data) {
+            const list = document.getElementById('topThreatsList');
+            const threats = data.top_threats || [];
+            
+            if (threats.length === 0) {
+                list.innerHTML = '<li style="text-align: center; padding: 2rem;">No critical threats identified</li>';
+                return;
+            }
+            
+            list.innerHTML = threats.map(threat => `
+                <li class="threat-item">
+                    <div style="display: flex; justify-content: space-between; align-items: start;">
+                        <h4>${escapeHtml(threat.title || threat.threat_name || 'Unnamed Threat')}</h4>
+                        <span class="severity-badge ${app.getSeverityClass(threat.severity)}">${escapeHtml(threat.severity || 'Unknown')}</span>
+                    </div>
+                    <p>${escapeHtml(threat.description || 'No description available')}</p>
+                </li>
+            `).join('');
+        }
+
+        // Load dashboard on page load
+        loadDashboard();
+    </script>
+</body>
+</html>
